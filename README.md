@@ -30,9 +30,15 @@ Run each class in IntelliJ and read the console + comments in the code.
   └────────────────┬────────────────────┘
                    ▼
   ┌─────────────────────────────────────┐
-  │  MyThreadClass.java ← you are here  │
+  │  MyThreadClass.java                 │
   │  name, priority, interrupt,         │
   │  yield, user vs daemon              │
+  └────────────────┬────────────────────┘
+                   ▼
+  ┌─────────────────────────────────────┐
+  │  Synchronize/  ← you are here       │
+  │  shared data, race condition,       │
+  │  synchronized method / block        │
   └─────────────────────────────────────┘
 ```
 
@@ -198,6 +204,79 @@ Easy memory tip:
 
 ---
 
+## Synchronization (`Synchronize/` package)
+
+Two threads share **one** `Counter`. Each increments `10_000` times → expect **20_000**.
+
+Run `Synchronize.Test` to compare unsafe vs safe.
+
+### Why `count++` breaks without a lock
+
+```text
+  count++ is NOT atomic. It is roughly 3 steps:
+
+      read count → add 1 → write count
+
+  BAD race (lost update):
+
+  t1: read 5                t2: read 5
+  t1: 5 + 1 = 6             t2: 5 + 1 = 6
+  t1: write 6               t2: write 6   ← one increment disappeared!
+
+  Final looks like +1 instead of +2.
+```
+
+### Block diagram — unsafe vs safe
+
+```text
+  UNSAFE (Part 1)                         SAFE (Part 2)
+  ───────────────                         ─────────────
+
+  ┌──────────┐                            ┌──────────┐
+  │ Counter  │  shared                    │ Counter  │  shared + LOCK
+  │ count    │                            │ count    │
+  └────┬─────┘                            └────┬─────┘
+       │                                       │
+   ┌───┴───┐                               ┌───┴───┐
+   │       │                               │       │
+   t1     t2   both touch count            t1     t2
+   at the SAME time                        one waits if other holds lock
+   → often < 20000                         → always 20000
+```
+
+### What `synchronized` does
+
+```text
+  Thread t1                          Thread t2
+  ─────────                          ─────────
+  enter incrementSafe()
+  (takes lock on Counter)
+                                     tries incrementSafe()
+                                     → BLOCKED (waits for lock)
+  count++
+  leave method (release lock)
+                                     enters, takes lock
+                                     count++
+                                     leaves
+```
+
+| Style in `Counter` | Code idea | When to use |
+|---|---|---|
+| Synchronized method | `public synchronized void incrementSafe()` | Whole method needs the lock |
+| Synchronized block | `synchronized (this) { count++; }` | Only a small part needs the lock |
+
+Both styles lock on the **same Counter instance** (`this`), so only one thread updates that counter at a time.
+
+### Files in this package
+
+| File | Role |
+|---|---|
+| `Counter.java` | Shared `count` + unsafe / safe increment |
+| `MyThread.java` | Worker that increments many times |
+| `Test.java` | Runs Part 1 (race) then Part 2 (synchronized) |
+
+---
+
 ## Files
 
 | File | What you learn |
@@ -208,20 +287,23 @@ Easy memory tip:
 | `src/src/Main.java` | Both ways + thread names |
 | `src/src/MyThread.java` | All 6 states (`getState`) |
 | `src/src/MyThreadClass.java` | Name, priority, interrupt, yield, daemon |
+| `src/src/Synchronize/*` | Race condition + `synchronized` |
 
 ---
 
 ## How to run
 
-**IntelliJ:** open the class → green play on `main`.
+**IntelliJ:** open the class → green play on `main`.  
+For sync demo: open `Synchronize/Test.java` → run.
 
 **Command line** (from project root):
 
 ```bash
-javac src/src/*.java
+javac src/src/*.java src/src/Synchronize/*.java
 java -cp src/src Main
 java -cp src/src MyThread
 java -cp src/src MyThreadClass
+java -cp src/src Synchronize.Test
 ```
 
 ---
@@ -234,12 +316,13 @@ java -cp src/src MyThreadClass
 4. `setPriority` / `setDaemon` → **before** `start()`
 5. Priority does not guarantee print order
 6. `interrupt()` asks a thread to stop waiting; handle `InterruptedException` in `run()`
+7. Shared mutable data between threads → protect with `synchronized` (or other locks)
+8. Re-run the unsafe demo a few times — wrong totals can vary
 
 ---
 
 ## Suggested next
 
-1. Shared data + race conditions  
-2. `synchronized`  
-3. `wait()` / `notify()`  
-4. `ExecutorService` (thread pools)
+1. `wait()` / `notify()`  
+2. `volatile` and visibility  
+3. `ExecutorService` (thread pools)
