@@ -36,9 +36,15 @@ Run each class in IntelliJ and read the console + comments in the code.
   └────────────────┬────────────────────┘
                    ▼
   ┌─────────────────────────────────────┐
-  │  Synchronize/  ← you are here       │
+  │  Synchronize/                       │
   │  shared data, race condition,       │
   │  synchronized method / block        │
+  └────────────────┬────────────────────┘
+                   ▼
+  ┌─────────────────────────────────────┐
+  │  BankingSystem/  ← you are here     │
+  │  ReentrantLock, tryLock(timeout),   │
+  │  unlock in finally                  │
   └─────────────────────────────────────┘
 ```
 
@@ -277,6 +283,75 @@ Both styles lock on the **same Counter instance** (`this`), so only one thread u
 
 ---
 
+## Explicit locks (`BankingSystem/` package)
+
+Same idea as `synchronized` (only one thread updates shared money), but with **more control**.
+
+Run `BankingSystem.Main`.
+
+### `synchronized` vs `ReentrantLock`
+
+```text
+  synchronized                          ReentrantLock
+  ────────────                          ─────────────
+  waits forever for the lock            can wait forever (lock.lock)
+                                        OR try and give up (tryLock)
+                                        OR wait with timeout
+
+  auto unlock when method/block ends    YOU must unlock() in finally
+
+  simple                                flexible (timeout, fairness, etc.)
+```
+
+### What this demo shows
+
+```text
+  balance starts = 1000
+  thread1 + thread2 each want to withdraw 50
+
+  thread1                         thread2
+  ───────                         ───────
+  tryLock(1 sec) -> OK
+  sleep 3 sec (holds lock)
+                                  tryLock(1 sec) -> FAILS (still busy)
+                                  "bank busy, try later"
+  subtract 50 -> balance 950
+  unlock()
+
+  Final balance = 950
+  (only one withdrawal completed)
+```
+
+### Why check balance **inside** the lock
+
+```text
+  BAD (race):                         GOOD:
+  check balance (outside)             tryLock / lock
+  then lock + subtract                check balance (inside)
+                                      subtract
+                                      unlock
+```
+
+If both threads check balance outside the lock, both can think there is enough money.
+
+### Lock API cheat sheet
+
+| Call | Meaning |
+|---|---|
+| `lock.lock()` | Wait until lock is free (like `synchronized`) |
+| `lock.tryLock()` | Take it now, or return `false` immediately |
+| `lock.tryLock(1, SECONDS)` | Wait up to 1 second, then return `false` |
+| `lock.unlock()` | Release lock — always in `finally` |
+
+### Files in this package
+
+| File | Role |
+|---|---|
+| `BankOperation.java` | Shared balance + `ReentrantLock` / `tryLock` |
+| `Main.java` | Two threads race to withdraw |
+
+---
+
 ## Files
 
 | File | What you learn |
@@ -288,22 +363,24 @@ Both styles lock on the **same Counter instance** (`this`), so only one thread u
 | `src/src/MyThread.java` | All 6 states (`getState`) |
 | `src/src/MyThreadClass.java` | Name, priority, interrupt, yield, daemon |
 | `src/src/Synchronize/*` | Race condition + `synchronized` |
+| `src/src/BankingSystem/*` | `ReentrantLock` + `tryLock(timeout)` |
 
 ---
 
 ## How to run
 
 **IntelliJ:** open the class → green play on `main`.  
-For sync demo: open `Synchronize/Test.java` → run.
+Sync demo: `Synchronize/Test.java`. Bank demo: `BankingSystem/Main.java`.
 
 **Command line** (from project root):
 
 ```bash
-javac src/src/*.java src/src/Synchronize/*.java
+javac src/src/*.java src/src/Synchronize/*.java src/src/BankingSystem/*.java
 java -cp src/src Main
 java -cp src/src MyThread
 java -cp src/src MyThreadClass
 java -cp src/src Synchronize.Test
+java -cp src/src BankingSystem.Main
 ```
 
 ---
@@ -318,11 +395,13 @@ java -cp src/src Synchronize.Test
 6. `interrupt()` asks a thread to stop waiting; handle `InterruptedException` in `run()`
 7. Shared mutable data between threads → protect with `synchronized` (or other locks)
 8. Re-run the unsafe demo a few times — wrong totals can vary
+9. With `ReentrantLock`, always `unlock()` in `finally`
+10. Prefer checking shared data (like balance) **inside** the lock
 
 ---
 
 ## Suggested next
 
-1. `wait()` / `notify()`  
+1. `wait()` / `notify()` / `Condition`  
 2. `volatile` and visibility  
 3. `ExecutorService` (thread pools)
