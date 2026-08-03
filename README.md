@@ -42,9 +42,14 @@ Run each class in IntelliJ and read the console + comments in the code.
   └────────────────┬────────────────────┘
                    ▼
   ┌─────────────────────────────────────┐
-  │  BankingSystem/  ← you are here     │
-  │  ReentrantLock, tryLock(timeout),   │
-  │  unlock in finally                  │
+  │  BankingSystem/                     │
+  │  ReentrantLock, tryLock(timeout)    │
+  └────────────────┬────────────────────┘
+                   ▼
+  ┌─────────────────────────────────────┐
+  │  ReadWriteLock  ← you are here      │
+  │  ReadWriteCounter + ReadWriteDemo   │
+  │  many readers OR one writer         │
   └─────────────────────────────────────┘
 ```
 
@@ -349,6 +354,92 @@ If both threads check balance outside the lock, both can think there is enough m
 |---|---|
 | `BankOperation.java` | Shared balance + `ReentrantLock` / `tryLock` |
 | `Main.java` | Two threads race to withdraw |
+| `ReadWriteCounter.java` | Counter using `ReadWriteLock` |
+| `ReadWriteDemo.java` | Many readers + one writer demo |
+
+---
+
+## ReadWriteLock (simple theory)
+
+Normal locks (`synchronized` / `ReentrantLock`): **only one thread** can enter, even if all of them only want to **read**.
+
+`ReadWriteLock` is smarter when you have:
+
+- many **reads**
+- few **writes**
+
+### The rule (easy)
+
+```text
+  Readers:  many at the same time  (as long as nobody is writing)
+  Writer:   alone                  (no readers and no other writers)
+```
+
+```text
+  OK:     R + R + R together
+  OK:     W alone
+  NOT OK: W + R together
+  NOT OK: W + W together
+```
+
+### Block diagram
+
+```text
+                 ReadWriteLock
+                       |
+         +-------------+-------------+
+         |                           |
+     readLock()                  writeLock()
+   (shared lock)              (exclusive lock)
+         |                           |
+    reader-1                         |
+    reader-2  } can run together     writer-1  alone
+    reader-3                         |
+```
+
+### Timeline example
+
+```text
+  time -->
+
+  reader-1:  [==== READ ====]
+  reader-2:    [==== READ ====]     <-- OK, overlap with reader-1
+  writer-1:                     [== WRITE ==]
+  reader-3:                                    [==== READ ====]
+
+  During WRITE, readers must wait.
+```
+
+### In code (`ReadWriteCounter`)
+
+```java
+ReadWriteLock rwLock = new ReentrantReadWriteLock();
+Lock readLock  = rwLock.readLock();
+Lock writeLock = rwLock.writeLock();
+
+// read
+readLock.lock();
+try { /* read count */ }
+finally { readLock.unlock(); }
+
+// write
+writeLock.lock();
+try { /* change count */ }
+finally { writeLock.unlock(); }
+```
+
+### When to use it
+
+| Situation | Prefer |
+|---|---|
+| Lots of reads, rare updates (cache, config) | `ReadWriteLock` |
+| Reads and writes mixed equally / simple code | `synchronized` or `ReentrantLock` |
+| Need timeout / tryLock for one lock | `ReentrantLock` (like bank withdraw) |
+
+### Run it
+
+Open `BankingSystem/ReadWriteDemo.java` and run.
+Look for several `READ start` lines close together, and no `READ` in the middle of a `WRITE`.
 
 ---
 
@@ -363,14 +454,15 @@ If both threads check balance outside the lock, both can think there is enough m
 | `src/src/MyThread.java` | All 6 states (`getState`) |
 | `src/src/MyThreadClass.java` | Name, priority, interrupt, yield, daemon |
 | `src/src/Synchronize/*` | Race condition + `synchronized` |
-| `src/src/BankingSystem/*` | `ReentrantLock` + `tryLock(timeout)` |
+| `src/src/BankingSystem/Main.java` | `ReentrantLock` + `tryLock` |
+| `src/src/BankingSystem/ReadWriteDemo.java` | `ReadWriteLock` (many readers / one writer) |
 
 ---
 
 ## How to run
 
 **IntelliJ:** open the class → green play on `main`.  
-Sync demo: `Synchronize/Test.java`. Bank demo: `BankingSystem/Main.java`.
+Sync: `Synchronize/Test.java`. Bank: `BankingSystem/Main.java`. ReadWrite: `BankingSystem/ReadWriteDemo.java`.
 
 **Command line** (from project root):
 
@@ -381,6 +473,7 @@ java -cp src/src MyThread
 java -cp src/src MyThreadClass
 java -cp src/src Synchronize.Test
 java -cp src/src BankingSystem.Main
+java -cp src/src BankingSystem.ReadWriteDemo
 ```
 
 ---
@@ -395,8 +488,9 @@ java -cp src/src BankingSystem.Main
 6. `interrupt()` asks a thread to stop waiting; handle `InterruptedException` in `run()`
 7. Shared mutable data between threads → protect with `synchronized` (or other locks)
 8. Re-run the unsafe demo a few times — wrong totals can vary
-9. With `ReentrantLock`, always `unlock()` in `finally`
+9. With `ReentrantLock` / `ReadWriteLock`, always `unlock()` in `finally`
 10. Prefer checking shared data (like balance) **inside** the lock
+11. ReadWriteLock: many readers OK together; writer needs the room alone
 
 ---
 
